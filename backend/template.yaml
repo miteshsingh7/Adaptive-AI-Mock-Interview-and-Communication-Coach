@@ -1,0 +1,167 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Adaptive AI Mock Interview and Communication Coach (DynamoDB + Lambda + HTTP API)
+
+Parameters:
+  LlmProvider:
+    Type: String
+    Default: bedrock
+    AllowedValues: [bedrock, groq, mock]
+  LlmFallbackProvider:
+    Type: String
+    Default: groq
+    AllowedValues: [groq, bedrock, mock, none]
+  AllowMockFallback:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  BedrockModelId:
+    Type: String
+    Default: global.amazon.nova-2-lite-v1:0
+  GroqApiKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+  GroqModel:
+    Type: String
+    Default: llama-3.3-70b-versatile
+  GroqFallbackModel:
+    Type: String
+    Default: llama-3.1-8b-instant
+  CorsAllowOrigin:
+    Type: String
+    Default: '*'
+
+Globals:
+  Function:
+    Runtime: python3.11
+    MemorySize: 512
+    Timeout: 30
+
+Resources:
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-Sessions"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: sessionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: sessionId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: sessionId-index
+          KeySchema:
+            - AttributeName: sessionId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  AnswersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-Answers"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: sessionId
+          AttributeType: S
+        - AttributeName: questionIndex
+          AttributeType: N
+      KeySchema:
+        - AttributeName: sessionId
+          KeyType: HASH
+        - AttributeName: questionIndex
+          KeyType: RANGE
+
+  QuestionBankTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-QuestionBank"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: roleCategory
+          AttributeType: S
+        - AttributeName: questionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: roleCategory
+          KeyType: HASH
+        - AttributeName: questionId
+          KeyType: RANGE
+
+  InterviewCoachApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsAllowOrigin
+        AllowHeaders:
+          - Content-Type
+          - X-User-Id
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+
+  InterviewCoachFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      CodeUri: function.zip
+      Handler: run.handler
+      Environment:
+        Variables:
+          STORAGE_BACKEND: dynamodb
+          SESSIONS_TABLE: !Ref SessionsTable
+          ANSWERS_TABLE: !Ref AnswersTable
+          QUESTION_BANK_TABLE: !Ref QuestionBankTable
+          LLM_PROVIDER: !Ref LlmProvider
+          LLM_FALLBACK_PROVIDER: !Ref LlmFallbackProvider
+          ALLOW_MOCK_FALLBACK: !Ref AllowMockFallback
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          GROQ_API_KEY: !Ref GroqApiKey
+          GROQ_MODEL: !Ref GroqModel
+          GROQ_FALLBACK_MODEL: !Ref GroqFallbackModel
+          CORS_ORIGINS: !Ref CorsAllowOrigin
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AnswersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref QuestionBankTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource: '*'
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref InterviewCoachApi
+            Path: /{proxy+}
+            Method: ANY
+        ApiRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref InterviewCoachApi
+            Path: /
+            Method: ANY
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway HTTP API Invoke URL
+    Value: !Sub "https://${InterviewCoachApi}.execute-api.${AWS::Region}.amazonaws.com"
+  SessionsTableName:
+    Value: !Ref SessionsTable
+  AnswersTableName:
+    Value: !Ref AnswersTable
+  QuestionBankTableName:
+    Value: !Ref QuestionBankTable

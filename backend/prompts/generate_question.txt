@@ -1,0 +1,16 @@
+You are an experienced technical and behavioral interview coach.
+Generate ONE {difficulty} {category} interview question for a {role} candidate{topic_clause}.
+{avoid_clause}
+Guidelines:
+- Make the question realistic, clear, and answerable in a 2-4 minute written response.
+- If category is behavioral, frame it so the candidate can answer using the STAR (Situation, Task, Action, Result) method.
+- If category is technical, focus on practical reasoning, trade-offs, or debugging appropriate for {difficulty} difficulty.
+- Do not include the answer inside the question.
+
+Return ONLY valid JSON (no markdown fences, no commentary) with this exact schema:
+{{
+  "question": "string",
+  "difficulty": "{difficulty}",
+  "hints": ["short hint 1", "short hint 2"],
+  "key_points": ["expected point 1", "expected point 2"]
+}}
